@@ -23,6 +23,89 @@ final class OutputPolicyTests: XCTestCase {
         XCTAssertEqual(prepared.finalURL, directory.appendingPathComponent("banner_pngcut.png"))
     }
 
+    func testCustomSuffixIsAppendedBeforeTheExtensionAndCollisionNumber() throws {
+        let suffix = try OutputNamingSuffix("  _小 图  ")
+        let existing = directory.appendingPathComponent("banner_小 图.png")
+        try Data("existing".utf8).write(to: existing)
+
+        let adjacent = try OutputPolicy.adjacent.prepare(source: source, namingSuffix: suffix)
+        XCTAssertEqual(adjacent.finalURL, directory.appendingPathComponent("banner_小 图-2.png"))
+        let output = directory.appendingPathComponent("output", isDirectory: true)
+        try FileManager.default.createDirectory(at: output, withIntermediateDirectories: false)
+        let custom = try OutputPolicy.customDirectory.prepare(
+            source: source, customDirectory: output, namingSuffix: suffix
+        )
+        XCTAssertEqual(custom.finalURL, output.appendingPathComponent("banner_小 图.png"))
+    }
+
+    func testEmptySuffixAvoidsTheOriginalFileAndOtherReservedNames() throws {
+        var planner = OutputPlanner(policy: .adjacent, customDirectory: nil, reservedFinalURLs: [],
+                                    namingSuffix: try OutputNamingSuffix(""))
+        let first = try planner.prepare(source: source)
+        let second = try planner.prepare(source: source)
+        XCTAssertEqual(first.finalURL, directory.appendingPathComponent("banner-2.png"))
+        XCTAssertEqual(second.finalURL, directory.appendingPathComponent("banner-3.png"))
+        XCTAssertFalse(first.allowsReplacingExistingFile)
+    }
+
+    func testFolderImportAppliesSuffixOnlyToTheSharedOuterDirectory() throws {
+        let root = directory.appendingPathComponent("project", isDirectory: true)
+        let nested = root.appendingPathComponent("nested", isDirectory: true)
+        try FileManager.default.createDirectory(at: nested, withIntermediateDirectories: true)
+        var planner = OutputPlanner(policy: .adjacent, customDirectory: nil, reservedFinalURLs: [],
+                                    namingSuffix: try OutputNamingSuffix("_small"))
+        let photo = try planner.prepare(source: nested.appendingPathComponent("photo.JPG"), importedFolderRoot: root)
+        let gif = try planner.prepareGeneratedGIF(
+            representativeSource: nested.appendingPathComponent("frame01.png"),
+            outputFileName: "walk.gif", importedFolderRoot: root
+        )
+        XCTAssertEqual(photo.finalURL.path, directory.appendingPathComponent("project_small/nested/photo.JPG").path)
+        XCTAssertEqual(gif.finalURL.path, directory.appendingPathComponent("project_small/nested/walk.gif").path)
+
+        var emptyPlanner = OutputPlanner(policy: .adjacent, customDirectory: nil, reservedFinalURLs: [],
+                                         namingSuffix: try OutputNamingSuffix(""))
+        let empty = try emptyPlanner.prepare(
+            source: nested.appendingPathComponent("photo.JPG"), importedFolderRoot: root
+        )
+        XCTAssertEqual(empty.finalURL.path, directory.appendingPathComponent("project-2/nested/photo.JPG").path)
+        XCTAssertFalse(empty.allowsReplacingExistingFile)
+    }
+
+    func testOverwriteIgnoresCustomSuffixForBothFilesAndSequenceOutputDirectories() throws {
+        let root = directory.appendingPathComponent("sequence", isDirectory: true)
+        let frame = root.appendingPathComponent("frame01.png")
+        var planner = OutputPlanner(policy: .overwrite, customDirectory: nil, reservedFinalURLs: [],
+                                    namingSuffix: try OutputNamingSuffix("_small"))
+        let photo = try planner.prepare(source: source)
+        let gif = try planner.prepareGeneratedGIF(
+            representativeSource: frame, outputFileName: "walk.gif", importedFolderRoot: root
+        )
+        XCTAssertEqual(photo.finalURL, source)
+        XCTAssertEqual(gif.finalURL.path, directory.appendingPathComponent("sequence_pngcut/walk.gif").path)
+        XCTAssertFalse(gif.allowsReplacingExistingFile)
+    }
+
+    func testSuffixRejectsUnsafeComponentsAndCapsUTF8Length() throws {
+        for input in ["/small", "small\\file", ":small", "\nsmall", "small\u{0}", "small.", String(repeating: "图", count: 22)] {
+            XCTAssertThrowsError(try OutputNamingSuffix(input), "Unexpectedly accepted \(input.debugDescription)")
+        }
+        XCTAssertEqual(try OutputNamingSuffix("   ").value, "")
+        let limit = "_" + String(repeating: "图", count: 21)
+        XCTAssertEqual(try OutputNamingSuffix(limit).value, limit)
+    }
+
+    func testLongValidOutputNameCanStillBeWrittenThroughTemporaryFile() throws {
+        let longName = String(repeating: "x", count: 235)
+        let source = directory.appendingPathComponent("\(longName).png")
+        let prepared = try OutputPolicy.adjacent.prepare(source: source, namingSuffix: OutputNamingSuffix("_small"))
+        let bytes = Data("optimized".utf8)
+        try bytes.write(to: prepared.temporaryURL)
+        try prepared.commit()
+
+        XCTAssertEqual(prepared.finalURL.lastPathComponent, "\(longName)_small.png")
+        XCTAssertEqual(try Data(contentsOf: prepared.finalURL), bytes)
+    }
+
     func testTypedOutputPathAcceptsSpacesAndChineseFolderNames() throws {
         let output = directory.appendingPathComponent("压缩 图片", isDirectory: true)
         try FileManager.default.createDirectory(at: output, withIntermediateDirectories: false)

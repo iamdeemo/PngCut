@@ -21,6 +21,7 @@ struct AppSettings: Equatable {
     var mode: CompressionMode = .lossless
     var outputPolicy: OutputPolicy = .adjacent
     var customOutputDirectory: URL?
+    var outputNamingSuffix: OutputNamingSuffix = .defaultValue
     var gif: GIFSettings = GIFSettings()
 }
 
@@ -504,7 +505,8 @@ final class AppModel: ObservableObject {
         OutputPlanner(
             policy: settings.outputPolicy,
             customDirectory: settings.customOutputDirectory,
-            reservedFinalURLs: reservedOutputURLs
+            reservedFinalURLs: reservedOutputURLs,
+            namingSuffix: settings.outputNamingSuffix
         )
     }
 
@@ -772,6 +774,7 @@ final class AppModel: ObservableObject {
         preferences.set(settings.outputPolicy.persistenceValue, forKey: PreferenceKey.outputPolicy)
         preferences.set(settings.mode.rawValue, forKey: PreferenceKey.compressionMode)
         preferences.set(settings.customOutputDirectory?.path, forKey: PreferenceKey.customOutputDirectory)
+        preferences.set(settings.outputNamingSuffix.value, forKey: PreferenceKey.outputNamingSuffix)
         preferences.set(settings.gif.isPNGSequenceConversionEnabled, forKey: PreferenceKey.gifSequenceEnabled)
         preferences.set(settings.gif.frameRate.value, forKey: PreferenceKey.gifFrameRate)
         preferences.set(settings.gif.frameRate.persistenceKind, forKey: PreferenceKey.gifFrameRateKind)
@@ -786,10 +789,13 @@ final class AppModel: ObservableObject {
         }
         let policy = OutputPolicy(persistenceValue: preferences.string(forKey: PreferenceKey.outputPolicy))
         let mode = CompressionMode(rawValue: preferences.string(forKey: PreferenceKey.compressionMode) ?? "") ?? .lossless
+        let storedSuffix = (preferences.object(forKey: PreferenceKey.outputNamingSuffix) as? String)
+            .flatMap { try? OutputNamingSuffix($0) }
         return AppSettings(
             mode: mode,
             outputPolicy: policy == .customDirectory && storedDirectory == nil ? .adjacent : policy,
             customOutputDirectory: storedDirectory,
+            outputNamingSuffix: storedSuffix ?? .defaultValue,
             gif: gifSettings(from: preferences)
         )
     }
@@ -823,6 +829,7 @@ private enum PreferenceKey {
     static let outputPolicy = "pngcut.output-policy"
     static let compressionMode = "pngcut.compression-mode"
     static let customOutputDirectory = "pngcut.custom-output-directory"
+    static let outputNamingSuffix = "pngcut.output-naming-suffix"
     static let gifSequenceEnabled = "pngcut.gif.sequence-enabled"
     static let gifFrameRate = "pngcut.gif.frame-rate"
     static let gifFrameRateKind = "pngcut.gif.frame-rate-kind"

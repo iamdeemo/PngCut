@@ -11,8 +11,10 @@ struct SettingsDrawerView: View {
     @State private var customFrameRateError: String?
     @State private var outputPathText = ""
     @State private var outputPathError: String?
+    @State private var outputNamingSuffixText = ""
     @State private var interactionBounds: [CGRect] = []
     @FocusState private var isOutputPathFocused: Bool
+    @FocusState private var isOutputNamingSuffixFocused: Bool
 
     var body: some View {
         ScrollView(showsIndicators: false) {
@@ -42,11 +44,13 @@ struct SettingsDrawerView: View {
                         $0.insetBy(dx: -4, dy: -4).contains(value.location)
                     }) else { return }
                     isOutputPathFocused = false
+                    isOutputNamingSuffixFocused = false
                     onDismiss()
                 }
         )
         .onAppear {
             outputPathText = model.settings.customOutputDirectory?.path ?? ""
+            outputNamingSuffixText = model.settings.outputNamingSuffix.value
             if case let .custom(frameRate) = model.settings.gif.frameRate {
                 customFrameRateText = String(frameRate)
             }
@@ -54,7 +58,13 @@ struct SettingsDrawerView: View {
         .onChange(of: isOutputPathFocused) { focused in
             if !focused { commitOutputPathIfNeeded() }
         }
-        .onDisappear { commitOutputPathIfNeeded() }
+        .onChange(of: isOutputNamingSuffixFocused) { focused in
+            if !focused { commitOutputNamingSuffix() }
+        }
+        .onDisappear {
+            commitOutputPathIfNeeded()
+            commitOutputNamingSuffix()
+        }
     }
 
     private var settingsDivider: some View {
@@ -94,6 +104,7 @@ struct SettingsDrawerView: View {
                     model.settings.outputPolicy = .overwrite
                 }
                 .fixedSize(horizontal: true, vertical: false)
+                .accessibilityIdentifier("overwriteOutputOption")
             }
             .protectSettingsInteraction()
             if model.settings.outputPolicy == .customDirectory {
@@ -128,7 +139,70 @@ struct SettingsDrawerView: View {
                 }
                 .protectSettingsInteraction()
             }
+            outputNamingSuffixSettings
         }
+    }
+
+    private var outputNamingSuffixSettings: some View {
+        let isOverwrite = model.settings.outputPolicy == .overwrite
+        let feedback = outputNamingSuffixFeedback
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+                Text("命名后缀")
+                    .font(.system(size: 12))
+                    .foregroundStyle(PngCutPalette.secondaryText)
+                TextField("留空则不加后缀", text: $outputNamingSuffixText)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 12))
+                    .padding(.horizontal, 10)
+                    .frame(width: 220, height: 34)
+                    .background(.white, in: RoundedRectangle(cornerRadius: 7))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 7)
+                            .strokeBorder(PngCutPalette.dropStroke, lineWidth: 1)
+                    }
+                    .focused($isOutputNamingSuffixFocused)
+                    .onSubmit(commitOutputNamingSuffix)
+                    .disabled(isOverwrite)
+                    .opacity(isOverwrite ? 0.5 : 1)
+                    .accessibilityLabel("命名后缀")
+                    .accessibilityIdentifier("outputNamingSuffix")
+            }
+            Text(feedback.message)
+                .font(.system(size: 11))
+                .foregroundStyle(feedback.isError ? .red : PngCutPalette.secondaryText)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("outputNamingSuffixMessage")
+            if !isOverwrite {
+                Text(model.settings.outputPolicy == .adjacent
+                     ? "重名时自动编号；整文件夹导入时，后缀只加到外层目录。"
+                     : "重名时自动编号。")
+                    .font(.system(size: 11))
+                    .foregroundStyle(PngCutPalette.secondaryText)
+            }
+        }
+        .protectSettingsInteraction()
+    }
+
+    private var outputNamingSuffixFeedback: (message: String, isError: Bool) {
+        if model.settings.outputPolicy == .overwrite {
+            return ("覆盖原文件时不使用命名后缀。", false)
+        }
+        do {
+            let suffix = try OutputNamingSuffix(outputNamingSuffixText)
+            let exampleSuffix = suffix.value.isEmpty && model.settings.outputPolicy == .adjacent ? "-2" : suffix.value
+            return ("单张图片示例：示例\(exampleSuffix).png", false)
+        } catch {
+            return ("未保存：\(error.localizedDescription)", true)
+        }
+    }
+
+    private func commitOutputNamingSuffix() {
+        guard let suffix = try? OutputNamingSuffix(outputNamingSuffixText) else { return }
+        if suffix != model.settings.outputNamingSuffix {
+            model.settings.outputNamingSuffix = suffix
+        }
+        outputNamingSuffixText = suffix.value
     }
 
     private var compressionSettings: some View {

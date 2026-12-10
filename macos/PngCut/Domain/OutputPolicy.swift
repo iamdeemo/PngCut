@@ -25,12 +25,14 @@ enum OutputPolicy: Equatable {
     func prepare(
         source: URL,
         customDirectory: URL? = nil,
-        reservedFinalURLs: Set<URL> = []
+        reservedFinalURLs: Set<URL> = [],
+        namingSuffix: OutputNamingSuffix = .defaultValue
     ) throws -> PreparedOutput {
         var planner = OutputPlanner(
             policy: self,
             customDirectory: customDirectory,
-            reservedFinalURLs: reservedFinalURLs
+            reservedFinalURLs: reservedFinalURLs,
+            namingSuffix: namingSuffix
         )
         return try planner.prepare(source: source)
     }
@@ -50,16 +52,59 @@ enum OutputDirectoryPathError: LocalizedError, Equatable {
     }
 }
 
+struct OutputNamingSuffix: Equatable {
+    static let defaultValue = Self(validatedValue: "_pngcut")
+    private static let maximumByteCount = 64
+    private static let invalidCharacters = CharacterSet(charactersIn: "/\\:*?\"<>|")
+        .union(.controlCharacters)
+        .union(.newlines)
+
+    let value: String
+
+    init(_ input: String) throws {
+        let trimmed = input.trimmingCharacters(in: .whitespaces)
+        guard input.rangeOfCharacter(from: Self.invalidCharacters) == nil, !trimmed.hasSuffix(".") else {
+            throw ValidationError.invalidCharacters
+        }
+        guard trimmed.utf8.count <= Self.maximumByteCount else {
+            throw ValidationError.tooLong
+        }
+        self.init(validatedValue: trimmed)
+    }
+
+    private init(validatedValue: String) {
+        self.value = validatedValue
+    }
+
+    enum ValidationError: LocalizedError {
+        case invalidCharacters, tooLong
+
+        var errorDescription: String? {
+            switch self {
+            case .invalidCharacters: "不能包含 / \\ : * ? \" < > | 或控制字符，也不能以点结尾"
+            case .tooLong: "后缀最多 \(OutputNamingSuffix.maximumByteCount) 字节（约 21 个常用汉字）"
+            }
+        }
+    }
+}
+
 struct OutputPlanner {
     private let policy: OutputPolicy
     private let customDirectory: URL?
+    private let namingSuffix: OutputNamingSuffix
     private var reservedFinalURLs: Set<URL>
     private var folderDestinations: [String: URL] = [:]
     private var reservedFolderDestinationKeys: Set<String> = []
 
-    init(policy: OutputPolicy, customDirectory: URL?, reservedFinalURLs: Set<URL>) {
+    init(
+        policy: OutputPolicy,
+        customDirectory: URL?,
+        reservedFinalURLs: Set<URL>,
+        namingSuffix: OutputNamingSuffix = .defaultValue
+    ) {
         self.policy = policy
         self.customDirectory = customDirectory
+        self.namingSuffix = namingSuffix
         self.reservedFinalURLs = reservedFinalURLs
     }
 
@@ -163,9 +208,10 @@ struct OutputPlanner {
         if let existingDestination = folderDestinations[rootKey] {
             destinationRoot = existingDestination
         } else {
+            let folderSuffix = policy == .overwrite ? OutputNamingSuffix.defaultValue : namingSuffix
             destinationRoot = availableFolderURL(
                 beside: root,
-                name: "\(root.lastPathComponent)_pngcut"
+                name: root.lastPathComponent + folderSuffix.value
             )
             folderDestinations[rootKey] = destinationRoot
             reservedFolderDestinationKeys.insert(destinationKey(for: destinationRoot))
@@ -181,7 +227,8 @@ struct OutputPlanner {
         source: URL
     ) -> URL {
         let reservedDestinationKeys = Set(reservedFinalURLs.map(destinationKey(for:)))
-        let baseName = "\(source.deletingPathExtension().lastPathComponent)_pngcut"
+        let baseName = source.deletingPathExtension().lastPathComponent + namingSuffix.value
+        let sourceKey = destinationKey(for: source)
         let sourceExtension = source.pathExtension.lowercased()
         var suffix = 1
 
@@ -190,7 +237,10 @@ struct OutputPlanner {
                 ? "\(baseName).\(sourceExtension)"
                 : "\(baseName)-\(suffix).\(sourceExtension)"
             let candidate = directory.appendingPathComponent(filename).standardizedFileURL
-            if !reservedDestinationKeys.contains(destinationKey(for: candidate)), !FileManager.default.fileExists(atPath: candidate.path) {
+            let candidateKey = destinationKey(for: candidate)
+            if candidateKey != sourceKey,
+               !reservedDestinationKeys.contains(candidateKey),
+               !FileManager.default.fileExists(atPath: candidate.path) {
                 return candidate
             }
             suffix += 1
@@ -226,6 +276,7 @@ struct OutputPlanner {
 
     private func availableFolderURL(beside root: URL, name: String) -> URL {
         let parentDirectory = root.deletingLastPathComponent()
+        let sourceKey = destinationKey(for: root)
         var suffix = 1
 
         while true {
@@ -235,7 +286,8 @@ struct OutputPlanner {
             let hasReservedOutputInside = reservedFinalURLs.contains { output in
                 output.path.lowercased().hasPrefix("\(candidate.path.lowercased())/")
             }
-            if !reservedFolderDestinationKeys.contains(candidateKey),
+            if candidateKey != sourceKey,
+               !reservedFolderDestinationKeys.contains(candidateKey),
                !hasReservedOutputInside,
                !FileManager.default.fileExists(atPath: candidate.path) {
                 return candidate
@@ -251,9 +303,8 @@ struct OutputPlanner {
     }
 
     private func temporarySibling(of finalURL: URL) -> URL {
-        let filename = finalURL.lastPathComponent
         let fileExtension = finalURL.pathExtension.lowercased()
-        let temporaryName = ".\(filename).pngcut-\(UUID().uuidString).tmp.\(fileExtension)"
+        let temporaryName = ".pngcut-\(UUID().uuidString).tmp.\(fileExtension)"
         return finalURL.deletingLastPathComponent().appendingPathComponent(temporaryName)
     }
 }

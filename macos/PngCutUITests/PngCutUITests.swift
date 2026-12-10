@@ -106,6 +106,34 @@ final class PngCutUITests: XCTestCase {
         XCTAssertEqual(app.textFields["outputDirectoryPath"].value as? String, "/tmp")
     }
 
+    func testOutputNamingSuffixShowsPreviewAndKeepsTheLastValidValue() {
+        let settings = app.buttons["settingsButton"]
+        settings.tap()
+        let suffix = app.textFields["outputNamingSuffix"]
+        XCTAssertTrue(suffix.waitForExistence(timeout: 2))
+        XCTAssertEqual(suffix.value as? String, "_pngcut")
+        suffix.click()
+        suffix.typeKey("a", modifierFlags: .command)
+        suffix.typeText("_small")
+        suffix.typeKey(.return, modifierFlags: [])
+        let message = app.staticTexts["outputNamingSuffixMessage"]
+        XCTAssertTrue(message.label.contains("示例_small.png"))
+        XCTAssertTrue(app.otherElements["settingsSurface"].exists)
+
+        suffix.click()
+        suffix.typeText("/")
+        suffix.typeKey(.return, modifierFlags: [])
+        XCTAssertTrue(message.label.contains("未保存"))
+        settings.tap()
+        assertSettingsClosed()
+        settings.tap()
+        XCTAssertEqual(suffix.value as? String, "_small")
+
+        app.buttons["overwriteOutputOption"].tap()
+        XCTAssertFalse(suffix.isEnabled)
+        XCTAssertTrue(app.otherElements["settingsSurface"].exists)
+    }
+
     func testTaskListShowsNewestFirstAndKeepsOrderAfterSettings() {
         launchTaskFixture("--ui-test-task-states")
         assertNewestTaskFixtureOrder()

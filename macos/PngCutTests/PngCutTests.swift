@@ -21,6 +21,21 @@ final class PngCutTests: XCTestCase {
         XCTAssertEqual(model.settings.mode, .balanced)
     }
 
+    func testOutputNamingSuffixRestoresDefaultCustomAndIntentionallyEmptyValues() throws {
+        let suiteName = "com.pngcut.app.tests.\(UUID().uuidString)"
+        let preferences = UserDefaults(suiteName: suiteName)!
+        defer { preferences.removePersistentDomain(forName: suiteName) }
+        let model = AppModel(preferences: preferences)
+
+        XCTAssertEqual(model.settings.outputNamingSuffix.value, "_pngcut")
+        model.settings.outputNamingSuffix = try OutputNamingSuffix("_小图")
+        XCTAssertEqual(AppModel(preferences: preferences).settings.outputNamingSuffix.value, "_小图")
+        model.settings.outputNamingSuffix = try OutputNamingSuffix("")
+        XCTAssertEqual(AppModel(preferences: preferences).settings.outputNamingSuffix.value, "")
+        preferences.set("bad/suffix", forKey: "pngcut.output-naming-suffix")
+        XCTAssertEqual(AppModel(preferences: preferences).settings.outputNamingSuffix.value, "_pngcut")
+    }
+
     func testAppUsesSimplifiedChineseAsItsDevelopmentLocalization() {
         XCTAssertEqual(Bundle(for: AppModel.self).developmentLocalization, "zh-Hans")
     }
@@ -82,6 +97,34 @@ final class PngCutTests: XCTestCase {
         XCTAssertEqual(model.tasks.map(\.state), [.completed, .completed])
         XCTAssertTrue(FileManager.default.fileExists(atPath: directory.appendingPathComponent("first_pngcut.png").path))
         XCTAssertTrue(FileManager.default.fileExists(atPath: directory.appendingPathComponent("second_pngcut.png").path))
+    }
+
+    func testSuffixChangesApplyOnlyToTasksPlannedAfterTheChange() async throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("PngCut-AppModelSuffixTests-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let first = directory.appendingPathComponent("first.png")
+        let second = directory.appendingPathComponent("second.png")
+        try Data("first source".utf8).write(to: first)
+        try Data("second source".utf8).write(to: second)
+        let suiteName = "com.pngcut.app.tests.\(UUID().uuidString)"
+        let preferences = UserDefaults(suiteName: suiteName)!
+        defer { preferences.removePersistentDomain(forName: suiteName) }
+        let compressor = BlockingModelCompressor()
+        let model = AppModel(preferences: preferences, compressorFactory: { _ in compressor })
+
+        model.add(urls: [first])
+        await compressor.waitUntilStarted(count: 1)
+        model.settings.outputNamingSuffix = try OutputNamingSuffix("_small")
+        model.add(urls: [second])
+        await compressor.releaseFirstCompression()
+        let finished = await waitUntil {
+            model.tasks.count == 2 && model.tasks.allSatisfy { $0.state == .completed }
+        }
+
+        XCTAssertTrue(finished)
+        XCTAssertEqual(model.tasks.compactMap { $0.outputURL?.lastPathComponent }, ["first_pngcut.png", "second_small.png"])
     }
 
     func testAdjacentFolderImportCreatesSiblingPngcutFolderAndPreservesRelativeFilenames() async throws {
