@@ -4,26 +4,26 @@ PngCut 是完全离线的图片压缩应用，提供独立的 macOS 与 Windows 
 
 ## 下载与安装
 
-### macOS 1.0.2
+### macOS 1.0.3
 
 适用于 macOS 13 及以上，支持 Intel 与 Apple 芯片。安装运行不需要 Xcode。
 
-- [下载 PngCut-1.0.2.dmg](https://github.com/iamdeemo/PngCut/releases/download/v1.0.2/PngCut-1.0.2.dmg)
-- [查看发布说明](https://github.com/iamdeemo/PngCut/releases/tag/v1.0.2) · [下载中文更新说明](https://github.com/iamdeemo/PngCut/releases/download/v1.0.2/PngCut-1.0.2-Release-Notes.md) · [下载 SHA256 校验文件](https://github.com/iamdeemo/PngCut/releases/download/v1.0.2/PngCut-1.0.2-SHA256SUMS.txt)
+- [下载 PngCut-1.0.3.dmg](https://github.com/iamdeemo/PngCut/releases/download/v1.0.3/PngCut-1.0.3.dmg)
+- [查看发布说明](https://github.com/iamdeemo/PngCut/releases/tag/v1.0.3) · [下载中文更新说明](https://github.com/iamdeemo/PngCut/releases/download/v1.0.3/PngCut-1.0.3-Release-Notes.md) · [下载 SHA256 校验文件](https://github.com/iamdeemo/PngCut/releases/download/v1.0.3/PngCut-1.0.3-SHA256SUMS.txt)
 
-打开 DMG，将 `PngCut.app` 拖入 `Applications`，再从应用程序目录启动。更新时请先退出旧版，再替换应用；1.0.2 沿用原有应用标识与设置。
+打开 DMG，将 `PngCut.app` 拖入 `Applications`，再从应用程序目录启动。更新时请先退出旧版，再替换应用；1.0.3 沿用原有应用标识与设置。
 
 当前安装包未进行 Developer ID 签名及 Apple 公证，首次启动可能受到 macOS 安全机制阻止。请仅使用本项目发布页的安装包。
 
 如需校验，将 DMG、中文更新说明与 SHA256 校验文件放在同一目录，在该目录运行：
 
 ```bash
-shasum -a 256 -c PngCut-1.0.2-SHA256SUMS.txt
+shasum -a 256 -c PngCut-1.0.3-SHA256SUMS.txt
 ```
 
 ### Windows
 
-Windows 安装包仍在 [1.0.0 发布页](https://github.com/iamdeemo/PngCut/releases/tag/v1.0.0)，1.0.2 的客户端更新仅适用于 macOS。
+Windows 安装包仍在 [1.0.0 发布页](https://github.com/iamdeemo/PngCut/releases/tag/v1.0.0)，1.0.3 的客户端更新仅适用于 macOS。
 
 - [64 位 Windows 下载](https://github.com/iamdeemo/PngCut/releases/download/v1.0.0/PngCut-Windows-x64.zip)
 - [32 位 Windows 下载](https://github.com/iamdeemo/PngCut/releases/download/v1.0.0/PngCut-Windows-x86.zip)
@@ -34,8 +34,9 @@ Windows 7 SP1 或更高版本，需要 .NET Framework 4.8。解压后运行 `Png
 
 1. 在底部选择“无损”或“平衡”模式。
 2. 将图片或文件夹拖入窗口，也可点击“选择文件”批量添加。
-3. 导入后自动处理，在任务列表查看进度、处理结果与文件大小；失败任务可重试。
-4. 点击右下角设置按钮配置保存位置或 PNG 序列转 GIF；文件夹按钮用于打开输出文件夹。
+3. 导入后自动处理，最新任务显示在列表上方，可查看进度、处理结果与文件大小；失败任务可重试。
+4. 全部处理结束后，点击列表右上角清空图标返回首页；源文件、输出文件和设置均保留。
+5. 点击右下角设置按钮配置保存位置或 PNG 序列转 GIF，点击设置空白或按 Escape 收起；文件夹按钮用于打开输出文件夹。
 
 PNG 与 GIF 按所选模式压缩；JPG/JPEG 始终使用 MozJPEG 平衡压缩，不提供 JPEG 无损压缩。
 
@@ -45,11 +46,11 @@ PNG 与 GIF 按所选模式压缩；JPG/JPEG 始终使用 MozJPEG 平衡压缩�
 - **指定输出文件夹**：可点击“选择…”浏览文件夹，也可手动填写绝对路径或 `~/` 路径，按回车或离开输入框时保存。支持中文及带空格的路径；文件夹必须已存在且可写入。无效路径会显示提示，不替换先前保存的有效路径。
 - **覆盖原文件**：压缩结果会替换源图片，使用前请自行备份。PNG 序列转 GIF 仍生成单独的 GIF，不覆盖源 PNG。
 
-### 1.0.2 更新摘要
+### 1.0.3 更新摘要
 
-- 标题统一为 PngCut，缩小标题栏；首页提示简化为“拖入图片或文件夹”，移除图标底色，调整虚线框范围。
-- 设置采用紧凑分组布局，缩小模式选项间距，增加手动填写输出路径。
-- 统一弹窗按钮风格，完善页面切换、控件反馈及任务状态动效，支持系统“减少动态效果”设置。
+- 任务列表最新在上，文件拖入悬停时显示蓝色内边框与浅蓝底色。
+- 新增清空任务入口，空闲时清空记录并回到首页，保留源文件、输出文件与设置。
+- 设置右侧、下方空白及 Escape 可收起，保护正常与禁用控件的点击区域，保留输出路径失焦保存。
 
 完整更新内容与验证范围见 [更新说明](CHANGELOG.md)。
 
@@ -85,7 +86,7 @@ open macos/.build/DerivedData-Debug/Build/Products/Debug/pngcut.app
 bash macos/scripts/create-dmg.sh
 ```
 
-安装包输出至 `macos/dist/PngCut-1.0.2.dmg`。脚本会执行 Release 构建，并检查 DMG 完整性、应用通用架构、内置压缩工具与许可证；不执行 Developer ID 签名或 Apple 公证。
+安装包输出至 `macos/dist/PngCut-1.0.3.dmg`。脚本会执行 Release 构建，并检查 DMG 完整性、应用通用架构、内置压缩工具与许可证；不执行 Developer ID 签名或 Apple 公证。
 
 运行单元与模型测试：
 

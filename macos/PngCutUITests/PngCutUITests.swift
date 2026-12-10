@@ -38,7 +38,7 @@ final class PngCutUITests: XCTestCase {
         XCTAssertTrue(app.otherElements["settingsSurface"].waitForExistence(timeout: 2))
         XCTAssertTrue(app.staticTexts["保存位置"].exists)
         settings.tap()
-        XCTAssertFalse(app.otherElements["settingsSurface"].waitForExistence(timeout: 2))
+        assertSettingsClosed()
     }
 
     func testSettingsClosesWhenClickingLowerBlankSpace() {
@@ -48,7 +48,7 @@ final class PngCutUITests: XCTestCase {
         clickLowerSettingsBlankSpace()
 
         XCTAssertTrue(app.buttons["chooseFilesButton"].waitForExistence(timeout: 2))
-        XCTAssertFalse(app.otherElements["settingsSurface"].exists)
+        assertSettingsClosed()
         XCTAssertEqual(app.dialogs.count, 0)
     }
 
@@ -63,7 +63,7 @@ final class PngCutUITests: XCTestCase {
         window.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0))
             .withOffset(CGVector(dx: window.frame.width - 20, dy: 140)).tap()
 
-        XCTAssertFalse(app.otherElements["settingsSurface"].waitForExistence(timeout: 2))
+        assertSettingsClosed()
     }
 
     func testSettingsControlsIncludingDisabledChoicesDoNotDismissSettings() {
@@ -87,7 +87,7 @@ final class PngCutUITests: XCTestCase {
 
         app.typeKey(XCUIKeyboardKey.escape, modifierFlags: [])
 
-        XCTAssertFalse(app.otherElements["settingsSurface"].waitForExistence(timeout: 2))
+        assertSettingsClosed()
     }
 
     func testBlankSpaceDismissalCommitsEditedOutputPath() {
@@ -100,7 +100,7 @@ final class PngCutUITests: XCTestCase {
         XCTAssertTrue(app.otherElements["settingsSurface"].exists)
 
         clickLowerSettingsBlankSpace()
-        XCTAssertFalse(app.otherElements["settingsSurface"].waitForExistence(timeout: 2))
+        assertSettingsClosed()
         app.buttons["settingsButton"].tap()
 
         XCTAssertEqual(app.textFields["outputDirectoryPath"].value as? String, "/tmp")
@@ -140,6 +140,14 @@ final class PngCutUITests: XCTestCase {
         XCTAssertFalse(app.staticTexts["任务列表"].exists)
         XCTAssertFalse(app.buttons["revealOutputButton"].isEnabled)
         XCTAssertEqual(app.dialogs.count, 0)
+    }
+
+    private func assertSettingsClosed(file: StaticString = #filePath, line: UInt = #line) {
+        let closed = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "exists == false"),
+            object: app.otherElements["settingsSurface"]
+        )
+        XCTAssertEqual(XCTWaiter.wait(for: [closed], timeout: 2), .completed, file: file, line: line)
     }
 
     private func clickLowerSettingsBlankSpace() {

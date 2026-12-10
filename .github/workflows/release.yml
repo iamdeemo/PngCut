@@ -40,6 +40,8 @@ jobs:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Install release validation dependency
+        run: command -v rg >/dev/null || brew install ripgrep
       - name: Test macOS core and shared contracts
         run: >-
           xcodebuild -project macos/PngCut.xcodeproj -scheme PngCut
@@ -70,4 +72,12 @@ jobs:
           if ! gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "PngCut $TAG" --generate-notes
           fi
-          gh release upload "$TAG" release-assets/* --repo "$GITHUB_REPOSITORY" --clobber
+          existing_assets="$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')"
+          for asset in release-assets/*; do
+            name="$(basename "$asset")"
+            if grep -Fxq -- "$name" <<< "$existing_assets"; then
+              echo "Keeping existing release asset: $name"
+            else
+              gh release upload "$TAG" "$asset" --repo "$GITHUB_REPOSITORY"
+            fi
+          done
