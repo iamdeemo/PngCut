@@ -4,26 +4,26 @@ PngCut 是完全离线的图片压缩应用，提供独立的 macOS 与 Windows 
 
 ## 下载与安装
 
-### macOS 1.0.3
+### macOS 1.0.4
 
 适用于 macOS 13 及以上，支持 Intel 与 Apple 芯片。安装运行不需要 Xcode。
 
-- [下载 PngCut-1.0.3.dmg](https://github.com/iamdeemo/PngCut/releases/download/v1.0.3/PngCut-1.0.3.dmg)
-- [查看发布说明](https://github.com/iamdeemo/PngCut/releases/tag/v1.0.3) · [下载中文更新说明](https://github.com/iamdeemo/PngCut/releases/download/v1.0.3/PngCut-1.0.3-Release-Notes.md) · [下载 SHA256 校验文件](https://github.com/iamdeemo/PngCut/releases/download/v1.0.3/PngCut-1.0.3-SHA256SUMS.txt)
+- [下载 PngCut-1.0.4.dmg](https://github.com/iamdeemo/PngCut/releases/download/v1.0.4/PngCut-1.0.4.dmg)
+- [查看发布说明](https://github.com/iamdeemo/PngCut/releases/tag/v1.0.4) · [下载中文更新说明](https://github.com/iamdeemo/PngCut/releases/download/v1.0.4/PngCut-1.0.4-Release-Notes.md) · [下载 SHA256 校验文件](https://github.com/iamdeemo/PngCut/releases/download/v1.0.4/PngCut-1.0.4-SHA256SUMS.txt)
 
-打开 DMG，将 `PngCut.app` 拖入 `Applications`，再从应用程序目录启动。更新时请先退出旧版，再替换应用；1.0.3 沿用原有应用标识与设置。
+打开 DMG，将 `PngCut.app` 拖入 `Applications`，再从应用程序目录启动。更新时请先退出旧版，再替换应用；1.0.4 沿用原有应用标识与设置。
 
 当前安装包未进行 Developer ID 签名及 Apple 公证，首次启动可能受到 macOS 安全机制阻止。请仅使用本项目发布页的安装包。
 
 如需校验，将 DMG、中文更新说明与 SHA256 校验文件放在同一目录，在该目录运行：
 
 ```bash
-shasum -a 256 -c PngCut-1.0.3-SHA256SUMS.txt
+shasum -a 256 -c PngCut-1.0.4-SHA256SUMS.txt
 ```
 
 ### Windows
 
-Windows 安装包仍在 [1.0.0 发布页](https://github.com/iamdeemo/PngCut/releases/tag/v1.0.0)，1.0.3 的客户端更新仅适用于 macOS。
+Windows 安装包仍在 [1.0.0 发布页](https://github.com/iamdeemo/PngCut/releases/tag/v1.0.0)，1.0.4 的客户端更新仅适用于 macOS。
 
 - [64 位 Windows 下载](https://github.com/iamdeemo/PngCut/releases/download/v1.0.0/PngCut-Windows-x64.zip)
 - [32 位 Windows 下载](https://github.com/iamdeemo/PngCut/releases/download/v1.0.0/PngCut-Windows-x86.zip)
@@ -48,11 +48,11 @@ PNG 与 GIF 按所选模式压缩；JPG/JPEG 始终使用 MozJPEG 平衡压缩�
 
 在「保存位置」里可修改命名后缀，默认 `_pngcut`。输入 `_小图` 会将单张 `海报.png` 命名为 `海报_小图.png`；在原目录旁输出整个文件夹时，只给外层目录名加后缀。留空可省略文字后缀，遇到重名仍自动编号（例如 `海报-2.png`）。覆盖原文件时停用此设置，PNG 序列生成的 GIF 文件名也不加此后缀。
 
-### 1.0.3 更新摘要
+### 1.0.4 更新摘要
 
-- 任务列表最新在上，文件拖入悬停时显示蓝色内边框与浅蓝底色。
-- 新增清空任务入口，空闲时清空记录并回到首页，保留源文件、输出文件与设置。
-- 设置右侧、下方空白及 Escape 可收起，保护正常与禁用控件的点击区域，保留输出路径失焦保存。
+- 在「设置 → 保存位置」自定义命名后缀，并预览输出文件名。旧设置沿用默认 `_pngcut`。
+- 可留空省略文字后缀；遇到重名自动编号。整文件夹输出到原目录旁时，只给外层目录名加后缀。
+- 缩短写入过程使用的临时文件名，避免部分合法的长文件名无法保存。
 
 完整更新内容与验证范围见 [更新说明](CHANGELOG.md)。
 
@@ -88,7 +88,7 @@ open macos/.build/DerivedData-Debug/Build/Products/Debug/pngcut.app
 bash macos/scripts/create-dmg.sh
 ```
 
-安装包输出至 `macos/dist/PngCut-1.0.3.dmg`。脚本会执行 Release 构建，并检查 DMG 完整性、应用通用架构、内置压缩工具与许可证；不执行 Developer ID 签名或 Apple 公证。
+安装包输出至 `macos/dist/PngCut-1.0.4.dmg`。脚本会执行 Release 构建，并检查 DMG 完整性、应用通用架构、内置压缩工具与许可证；不执行 Developer ID 签名或 Apple 公证。
 
 运行单元与模型测试：
 

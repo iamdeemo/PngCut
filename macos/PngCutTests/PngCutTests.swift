@@ -47,8 +47,8 @@ final class PngCutTests: XCTestCase {
     func testAppPublishesTheNextReleaseVersion() {
         let bundle = Bundle(for: AppModel.self)
 
-        XCTAssertEqual(bundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String, "1.0.3")
-        XCTAssertEqual(bundle.object(forInfoDictionaryKey: "CFBundleVersion") as? String, "4")
+        XCTAssertEqual(bundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String, "1.0.4")
+        XCTAssertEqual(bundle.object(forInfoDictionaryKey: "CFBundleVersion") as? String, "5")
     }
 
     func testWorkspacePaletteUsesRequestedF4Gray() {
