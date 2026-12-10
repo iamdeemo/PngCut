@@ -136,6 +136,166 @@ final class PngCutTests: XCTestCase {
         XCTAssertTrue(model.tasks.isEmpty)
     }
 
+    func testClearingTerminalTasksPreservesFilesAndSettingsAndResetsSkippedCount() async throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("PngCut-ClearTasks-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let source = directory.appendingPathComponent("source.png")
+        let output = directory.appendingPathComponent("source_pngcut.png")
+        let skipped = directory.appendingPathComponent("notes.txt")
+        try Data("source".utf8).write(to: source)
+        try Data("output".utf8).write(to: output)
+        try Data("notes".utf8).write(to: skipped)
+        let settings = AppSettings(mode: .balanced)
+        let model = AppModel(
+            settings: settings,
+            tasks: [
+                CompressionTask(sourceURL: source, outputURL: output, state: .completed),
+                CompressionTask(sourceURL: source, state: .failed(CompressionFailure(
+                    code: .engineFailed,
+                    technicalMessage: "fixture"
+                )))
+            ],
+            loadPersistedSettings: false
+        )
+        model.add(urls: [skipped])
+        let discovered = await waitUntil { model.skippedNonPNGCount == 1 && model.canClearTasks }
+        XCTAssertTrue(discovered)
+
+        XCTAssertTrue(model.clearTasks())
+
+        XCTAssertTrue(model.tasks.isEmpty)
+        XCTAssertEqual(model.skippedNonPNGCount, 0)
+        XCTAssertEqual(model.settings, settings)
+        XCTAssertFalse(model.hasCompletedOutput)
+        XCTAssertFalse(model.canClearTasks)
+        XCTAssertEqual(try Data(contentsOf: source), Data("source".utf8))
+        XCTAssertEqual(try Data(contentsOf: output), Data("output".utf8))
+    }
+
+    func testClearTasksRejectsQueuedAndProcessingRecords() {
+        for state in [CompressionTaskState.queued, .processing] {
+            let task = CompressionTask(sourceURL: URL(fileURLWithPath: "/tmp/busy.png"), state: state)
+            let model = AppModel(tasks: [task], loadPersistedSettings: false)
+
+            XCTAssertFalse(model.canClearTasks)
+            XCTAssertFalse(model.clearTasks())
+            XCTAssertEqual(model.tasks, [task])
+        }
+    }
+
+    func testClearTasksWaitsForDiscoveryAndFreshEnqueue() async throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("PngCut-ClearDuringDiscovery-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let source = directory.appendingPathComponent("source.png")
+        try Data("source".utf8).write(to: source)
+        let detector = BlockingTaskListImportDetector(stage: .discovery)
+        defer { detector.release() }
+        let model = AppModel(
+            tasks: [CompressionTask(sourceURL: source, state: .completed)],
+            loadPersistedSettings: false,
+            sequenceDetector: detector,
+            compressorFactory: { _ in ParentDirectoryAgnosticCompressor() }
+        )
+
+        model.add(urls: [source])
+        XCTAssertFalse(model.canClearTasks)
+        XCTAssertFalse(model.clearTasks())
+        let started = await waitUntil { detector.hasStarted }
+        XCTAssertTrue(started)
+        XCTAssertFalse(model.clearTasks())
+        detector.release()
+
+        let completed = await waitUntil { model.canClearTasks && model.tasks.allSatisfy { $0.state == .completed } }
+        XCTAssertTrue(completed)
+        XCTAssertTrue(model.clearTasks())
+    }
+
+    func testClearingThenImportingDoesNotRestoreOldTasksOrKeepReservations() async throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("PngCut-ClearThenImport-\(UUID().uuidString)", isDirectory: true)
+        let firstDirectory = directory.appendingPathComponent("first", isDirectory: true)
+        let secondDirectory = directory.appendingPathComponent("second", isDirectory: true)
+        let outputDirectory = directory.appendingPathComponent("output", isDirectory: true)
+        for folder in [firstDirectory, secondDirectory, outputDirectory] {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        }
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let first = firstDirectory.appendingPathComponent("image.png")
+        let second = secondDirectory.appendingPathComponent("image.png")
+        try Data("first".utf8).write(to: first)
+        try Data("second".utf8).write(to: second)
+        let model = AppModel(
+            settings: AppSettings(outputPolicy: .customDirectory, customOutputDirectory: outputDirectory),
+            loadPersistedSettings: false,
+            compressorFactory: { _ in ParentDirectoryAgnosticCompressor() }
+        )
+        model.add(urls: [first])
+        let firstFinished = await waitUntil { model.canClearTasks }
+        XCTAssertTrue(firstFinished)
+        let firstOutput = try XCTUnwrap(model.tasks.first?.outputURL)
+        try FileManager.default.removeItem(at: firstOutput)
+        XCTAssertTrue(model.clearTasks())
+
+        model.add(urls: [second])
+        let secondFinished = await waitUntil { model.canClearTasks }
+        XCTAssertTrue(secondFinished)
+
+        XCTAssertEqual(model.tasks.map(\.sourceURL), [second.standardizedFileURL])
+        XCTAssertEqual(model.tasks.first?.outputURL, outputDirectory.appendingPathComponent("image_pngcut.png"))
+        XCTAssertEqual(try Data(contentsOf: first), Data("first".utf8))
+    }
+
+    func testClearTasksIsBlockedImmediatelyWhenRetryIsRequested() async throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("PngCut-ClearDuringRetry-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let source = directory.appendingPathComponent("source.png")
+        try Data("source".utf8).write(to: source)
+        let compressor = RecordingModelCompressor(engine: .oxipng, failsFirstCompression: true)
+        let model = AppModel(loadPersistedSettings: false, compressorFactory: { _ in compressor })
+        model.add(urls: [source])
+        let failed = await waitUntil { model.canClearTasks && model.tasks.contains { $0.state.isFailed } }
+        XCTAssertTrue(failed)
+
+        model.retryFailed()
+
+        XCTAssertFalse(model.canClearTasks)
+        XCTAssertFalse(model.clearTasks())
+        let retried = await waitUntil { model.canClearTasks && model.tasks.allSatisfy { $0.state == .completed } }
+        XCTAssertTrue(retried)
+    }
+
+    func testClearTasksWaitsForImportDecisionAndNotice() async throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("PngCut-ClearDuringDecision-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let source = directory.appendingPathComponent("source.png")
+        try Data("source".utf8).write(to: source)
+        let model = AppModel(
+            settings: AppSettings(gif: GIFSettings(isPNGSequenceConversionEnabled: true)),
+            tasks: [CompressionTask(sourceURL: source, state: .completed)],
+            loadPersistedSettings: false,
+            sequenceDetector: ModelSequenceDetector()
+        )
+        model.add(urls: [source])
+        let presented = await waitUntil { model.isImportDecisionPresented }
+        XCTAssertTrue(presented)
+        XCTAssertFalse(model.clearTasks())
+        model.resolveNoSequenceDecision(compressInstead: false)
+        XCTAssertFalse(model.clearTasks())
+
+        model.dismissNoSequenceNotice()
+
+        XCTAssertTrue(model.canClearTasks)
+        XCTAssertTrue(model.clearTasks())
+    }
+
     func testPreparingSameNameFilesForCustomOutputKeepsDistinctDestinations() async throws {
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("PngCut-AppModelOutputTests-\(UUID().uuidString)", isDirectory: true)
@@ -312,6 +472,32 @@ final class PngCutTests: XCTestCase {
 
 @MainActor
 final class GIFImportAppModelTests: XCTestCase {
+    func testClearTasksWaitsForSequenceDimensionPreflight() async throws {
+        let directory = try makeTemporaryDirectory("PngCut-ClearDuringPreflight")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let sequence = try makeSequence(named: "walk", in: directory)
+        let detector = BlockingTaskListImportDetector(stage: .preflight, sequence: sequence)
+        defer { detector.release() }
+        let model = AppModel(
+            settings: AppSettings(gif: GIFSettings(isPNGSequenceConversionEnabled: true)),
+            tasks: [CompressionTask(sourceURL: sequence.frameURLs[0], state: .completed)],
+            loadPersistedSettings: false,
+            sequenceDetector: detector,
+            sequenceEncoderFactory: { ModelSequenceEncoder() }
+        )
+        model.add(urls: sequence.frameURLs)
+        let started = await waitUntil { detector.hasStarted }
+        XCTAssertTrue(started)
+
+        XCTAssertFalse(model.canClearTasks)
+        XCTAssertFalse(model.clearTasks())
+        detector.release()
+
+        let completed = await waitUntil { model.canClearTasks && model.tasks.allSatisfy { $0.state == .completed } }
+        XCTAssertTrue(completed)
+        XCTAssertTrue(model.clearTasks())
+    }
+
     func testGIFSettingsAreRestoredAndInvalidStoredValuesUseDefaults() {
         let suiteName = "com.pngcut.gif-settings.tests.\(UUID().uuidString)"
         let preferences = UserDefaults(suiteName: suiteName)!
@@ -877,6 +1063,53 @@ final class GIFImportAppModelTests: XCTestCase {
             await Task.yield()
         }
         return condition()
+    }
+}
+
+private final class BlockingTaskListImportDetector: PNGSequenceDetecting, @unchecked Sendable {
+    enum Stage {
+        case discovery
+        case preflight
+    }
+
+    private let stage: Stage
+    private let sequence: PNGSequence?
+    private let condition = NSCondition()
+    private var started = false
+    private var released = false
+
+    init(stage: Stage, sequence: PNGSequence? = nil) {
+        self.stage = stage
+        self.sequence = sequence
+    }
+
+    var hasStarted: Bool {
+        condition.lock()
+        defer { condition.unlock() }
+        return started
+    }
+
+    func detect(in images: [DiscoveredImage]) -> [PNGSequence] {
+        if stage == .discovery { waitForRelease() }
+        return sequence.map { [$0] } ?? []
+    }
+
+    func validateFrameDimensions(_ sequence: PNGSequence) throws {
+        if stage == .preflight { waitForRelease() }
+    }
+
+    func release() {
+        condition.lock()
+        released = true
+        condition.broadcast()
+        condition.unlock()
+    }
+
+    private func waitForRelease() {
+        condition.lock()
+        started = true
+        while !released { condition.wait() }
+        condition.unlock()
     }
 }
 

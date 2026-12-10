@@ -1,13 +1,17 @@
 import AppKit
 import SwiftUI
 
+private let settingsInteractionCoordinateSpace = "settingsInteractions"
+
 struct SettingsDrawerView: View {
     @ObservedObject var model: AppModel
     let accent: Color
+    let onDismiss: () -> Void
     @State private var customFrameRateText = ""
     @State private var customFrameRateError: String?
     @State private var outputPathText = ""
     @State private var outputPathError: String?
+    @State private var interactionBounds: [CGRect] = []
     @FocusState private var isOutputPathFocused: Bool
 
     var body: some View {
@@ -26,6 +30,21 @@ struct SettingsDrawerView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(PngCutPalette.workspace)
+        .coordinateSpace(name: settingsInteractionCoordinateSpace)
+        .contentShape(Rectangle())
+        .onPreferenceChange(SettingsInteractionBoundsKey.self) {
+            interactionBounds = $0
+        }
+        .simultaneousGesture(
+            SpatialTapGesture(coordinateSpace: .named(settingsInteractionCoordinateSpace))
+                .onEnded { value in
+                    guard !interactionBounds.contains(where: {
+                        $0.insetBy(dx: -4, dy: -4).contains(value.location)
+                    }) else { return }
+                    isOutputPathFocused = false
+                    onDismiss()
+                }
+        )
         .onAppear {
             outputPathText = model.settings.customOutputDirectory?.path ?? ""
             if case let .custom(frameRate) = model.settings.gif.frameRate {
@@ -76,6 +95,7 @@ struct SettingsDrawerView: View {
                 }
                 .fixedSize(horizontal: true, vertical: false)
             }
+            .protectSettingsInteraction()
             if model.settings.outputPolicy == .customDirectory {
                 VStack(alignment: .leading, spacing: 6) {
                     HStack(spacing: 8) {
@@ -106,6 +126,7 @@ struct SettingsDrawerView: View {
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityIdentifier("outputDirectoryPathMessage")
                 }
+                .protectSettingsInteraction()
             }
         }
     }
@@ -138,6 +159,7 @@ struct SettingsDrawerView: View {
                 .fixedSize(horizontal: true, vertical: false)
                 .accessibilityIdentifier("balancedMode")
             }
+            .protectSettingsInteraction()
         }
     }
 
@@ -150,6 +172,8 @@ struct SettingsDrawerView: View {
             ) {
                 updateGIFSettings { $0.isPNGSequenceConversionEnabled.toggle() }
             }
+            .fixedSize(horizontal: true, vertical: false)
+            .protectSettingsInteraction()
             .accessibilityRepresentation {
                 Toggle("PNG 序列转 GIF", isOn: pngSequenceGIFEnabled)
                     .accessibilityIdentifier("pngSequenceGIFEnabled")
@@ -159,6 +183,7 @@ struct SettingsDrawerView: View {
                 parameterLabel("帧率")
                 frameRateControls
             }
+            .protectSettingsInteraction()
             .disabled(!model.settings.gif.isPNGSequenceConversionEnabled)
 
             HStack(spacing: 12) {
@@ -180,12 +205,14 @@ struct SettingsDrawerView: View {
                     }
                 }
             }
+            .protectSettingsInteraction()
             .disabled(!model.settings.gif.isPNGSequenceConversionEnabled)
 
             if let customFrameRateError {
                 Text(customFrameRateError)
                     .font(.system(size: 11))
                     .foregroundStyle(.red)
+                    .protectSettingsInteraction()
             }
         }
     }
@@ -263,6 +290,7 @@ struct SettingsDrawerView: View {
                 .font(.system(size: 14, weight: .semibold))
                 .foregroundStyle(PngCutPalette.primaryText)
                 .frame(width: 88, height: 32, alignment: .leading)
+                .protectSettingsInteraction()
             VStack(alignment: .leading, spacing: 8) {
                 content()
             }
@@ -343,6 +371,29 @@ struct SettingsDrawerView: View {
             guard response == .OK, let url = panel.url else { return }
             outputPathText = url.path
             commitOutputPath()
+        }
+    }
+}
+
+private struct SettingsInteractionBoundsKey: PreferenceKey {
+    static var defaultValue: [CGRect] = []
+
+    static func reduce(value: inout [CGRect], nextValue: () -> [CGRect]) {
+        value.append(contentsOf: nextValue())
+    }
+}
+
+private extension View {
+    func protectSettingsInteraction() -> some View {
+        background {
+            GeometryReader { geometry in
+                Color.clear
+                    .preference(
+                        key: SettingsInteractionBoundsKey.self,
+                        value: [geometry.frame(in: .named(settingsInteractionCoordinateSpace))]
+                    )
+                    .allowsHitTesting(false)
+            }
         }
     }
 }

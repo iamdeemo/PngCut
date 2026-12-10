@@ -9,6 +9,8 @@ struct MainWindowView: View {
     @ObservedObject var model: AppModel
     @State private var isSettingsPresented = false
     @State private var isDropTargeted = false
+    @State private var pendingDropProviderCount = 0
+    @FocusState private var isChooseFilesFocused: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -20,12 +22,14 @@ struct MainWindowView: View {
         .background(PngCutWindowConfigurator())
         .preferredColorScheme(.light)
         .onDrop(of: [.fileURL], isTargeted: $isDropTargeted) { providers in
+            isDropTargeted = false
             guard !model.isImportDecisionPresented else {
                 return false
             }
             return acceptDrop(providers)
         }
         .overlay(importDecisionOverlay)
+        .onExitCommand(perform: dismissSettings)
         // Keep the window chrome and modal hit regions in the same full-window coordinate space.
         .ignoresSafeArea(.container, edges: .top)
     }
@@ -56,7 +60,11 @@ struct MainWindowView: View {
                     Color.clear
                         .accessibilityElement()
                         .accessibilityIdentifier("settingsSurface")
-                    SettingsDrawerView(model: model, accent: PngCutPalette.accent)
+                    SettingsDrawerView(
+                        model: model,
+                        accent: PngCutPalette.accent,
+                        onDismiss: dismissSettings
+                    )
                 }
                     .transition(settingsSurfaceTransition)
                     .accessibilityElement(children: .contain)
@@ -72,9 +80,10 @@ struct MainWindowView: View {
         Group {
             if model.tasks.isEmpty {
                 EmptyDropView(
-                    isTargeted: isDropTargeted,
+                    isTargeted: showsDropFeedback,
                     skippedNonImageCount: model.skippedNonPNGCount,
-                    isImportDecisionPresented: model.isImportDecisionPresented
+                    isImportDecisionPresented: model.isImportDecisionPresented,
+                    isChooseFilesFocused: $isChooseFilesFocused
                 ) {
                     chooseFiles()
                 }
@@ -106,6 +115,18 @@ struct MainWindowView: View {
                         .foregroundStyle(PngCutPalette.secondaryText)
                 }
                 Spacer()
+                Button(action: clearTasks) {
+                    Image(systemName: "trash")
+                        .font(.system(size: 14))
+                        .frame(width: 36, height: 36)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.borderless)
+                .foregroundStyle(PngCutPalette.secondaryText)
+                .disabled(!canClearTasks)
+                .help(canClearTasks ? "清空任务列表" : "任务处理完成后可清空")
+                .accessibilityLabel("清空任务列表")
+                .accessibilityIdentifier("clearTasksButton")
                 Button("添加文件", action: chooseFiles)
                     .buttonStyle(.borderless)
                     .foregroundStyle(PngCutPalette.accent)
@@ -115,7 +136,7 @@ struct MainWindowView: View {
 
             ScrollView {
                 LazyVStack(spacing: 8) {
-                    ForEach(model.tasks) { task in
+                    ForEach(model.tasks.reversed()) { task in
                         TaskRowView(task: task) {
                             model.retryFailed()
                         }
@@ -125,10 +146,20 @@ struct MainWindowView: View {
             }
             .background(Color.white.opacity(0.72))
             .overlay {
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .stroke(PngCutPalette.separator, lineWidth: 0.5)
+                ZStack {
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .fill(PngCutPalette.accent.opacity(showsDropFeedback ? 0.07 : 0))
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .strokeBorder(
+                            showsDropFeedback ? PngCutPalette.accent.opacity(0.68) : PngCutPalette.separator,
+                            lineWidth: showsDropFeedback ? 1.5 : 0.5
+                        )
+                }
+                .allowsHitTesting(false)
+                .animation(PngCutMotion.controlFeedback(reduceMotion: reduceMotion), value: showsDropFeedback)
             }
             .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .accessibilityIdentifier("taskDropZone")
 
             if model.skippedNonPNGCount > 0 {
                 Text("\(model.skippedNonPNGCount) 个非图片文件未添加")
@@ -206,11 +237,34 @@ struct MainWindowView: View {
         }
     }
 
+    private var showsDropFeedback: Bool {
+        isDropTargeted && !isSettingsPresented && !model.isImportDecisionPresented
+    }
+
+    private var canClearTasks: Bool {
+        model.canClearTasks && pendingDropProviderCount == 0
+    }
+
+    private func clearTasks() {
+        guard canClearTasks, model.clearTasks() else { return }
+        DispatchQueue.main.async {
+            isChooseFilesFocused = true
+        }
+    }
+
+    private func dismissSettings() {
+        guard isSettingsPresented, !model.isImportDecisionPresented else { return }
+        withAnimation(PngCutMotion.settingsSurface(reduceMotion: reduceMotion)) {
+            isSettingsPresented = false
+        }
+    }
+
     private func acceptDrop(_ providers: [NSItemProvider]) -> Bool {
         guard !model.isImportDecisionPresented else {
             return false
         }
         importInteractionLogger.notice("Import drop accepted: providers=\(providers.count, privacy: .public)")
+        pendingDropProviderCount += providers.count
         for provider in providers {
             provider.loadItem(forTypeIdentifier: UTType.fileURL.identifier, options: nil) { item, _ in
                 let url: URL?
@@ -219,11 +273,12 @@ struct MainWindowView: View {
                 } else {
                     url = item as? URL
                 }
-                guard let url else {
-                    importInteractionLogger.error("Import drop provider did not supply a file URL")
-                    return
-                }
                 Task { @MainActor in
+                    defer { pendingDropProviderCount -= 1 }
+                    guard let url else {
+                        importInteractionLogger.error("Import drop provider did not supply a file URL")
+                        return
+                    }
                     guard !model.isImportDecisionPresented else {
                         return
                     }
@@ -241,6 +296,7 @@ private struct EmptyDropView: View {
     let isTargeted: Bool
     let skippedNonImageCount: Int
     let isImportDecisionPresented: Bool
+    @FocusState.Binding var isChooseFilesFocused: Bool
     let chooseFiles: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -271,6 +327,7 @@ private struct EmptyDropView: View {
             Button("选择文件", action: chooseFiles)
                 .buttonStyle(PngCutPrimaryButtonStyle())
                 .disabled(isImportDecisionPresented)
+                .focused($isChooseFilesFocused)
                 .accessibilityIdentifier("chooseFilesButton")
             HStack(spacing: 8) {
                 formatTag("PNG", identifier: "formatPNG")

@@ -41,6 +41,129 @@ final class PngCutUITests: XCTestCase {
         XCTAssertFalse(app.otherElements["settingsSurface"].waitForExistence(timeout: 2))
     }
 
+    func testSettingsClosesWhenClickingLowerBlankSpace() {
+        app.buttons["settingsButton"].tap()
+        XCTAssertTrue(app.otherElements["settingsSurface"].waitForExistence(timeout: 2))
+
+        clickLowerSettingsBlankSpace()
+
+        XCTAssertTrue(app.buttons["chooseFilesButton"].waitForExistence(timeout: 2))
+        XCTAssertFalse(app.otherElements["settingsSurface"].exists)
+        XCTAssertEqual(app.dialogs.count, 0)
+    }
+
+    func testWideSettingsClosesWhenClickingTrailingBlankSpace() {
+        app.terminate()
+        app.launchArguments = [Self.isolatedPreferencesArgument, "--ui-test-wide-window"]
+        app.launch()
+        app.buttons["settingsButton"].tap()
+        XCTAssertTrue(app.otherElements["settingsSurface"].waitForExistence(timeout: 2))
+        let window = app.windows.firstMatch
+
+        window.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0))
+            .withOffset(CGVector(dx: window.frame.width - 20, dy: 140)).tap()
+
+        XCTAssertFalse(app.otherElements["settingsSurface"].waitForExistence(timeout: 2))
+    }
+
+    func testSettingsControlsIncludingDisabledChoicesDoNotDismissSettings() {
+        app.buttons["settingsButton"].tap()
+        let disabledFrameRate = app.buttons["gifFrameRate30"]
+        XCTAssertTrue(disabledFrameRate.waitForExistence(timeout: 2))
+        XCTAssertFalse(disabledFrameRate.isEnabled)
+
+        disabledFrameRate.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        XCTAssertTrue(app.otherElements["settingsSurface"].exists)
+        app.buttons["balancedMode"].tap()
+        XCTAssertTrue(app.otherElements["settingsSurface"].exists)
+        app.checkBoxes["pngSequenceGIFEnabled"].tap()
+        app.buttons["gifFrameRate25"].tap()
+        XCTAssertTrue(app.otherElements["settingsSurface"].exists)
+    }
+
+    func testEscapeClosesSettings() {
+        app.buttons["settingsButton"].tap()
+        XCTAssertTrue(app.otherElements["settingsSurface"].waitForExistence(timeout: 2))
+
+        app.typeKey(XCUIKeyboardKey.escape, modifierFlags: [])
+
+        XCTAssertFalse(app.otherElements["settingsSurface"].waitForExistence(timeout: 2))
+    }
+
+    func testBlankSpaceDismissalCommitsEditedOutputPath() {
+        app.buttons["settingsButton"].tap()
+        app.buttons["customOutputDirectoryOption"].tap()
+        let path = app.textFields["outputDirectoryPath"]
+        XCTAssertTrue(path.waitForExistence(timeout: 2))
+        path.click()
+        path.typeText("/tmp")
+        XCTAssertTrue(app.otherElements["settingsSurface"].exists)
+
+        clickLowerSettingsBlankSpace()
+        XCTAssertFalse(app.otherElements["settingsSurface"].waitForExistence(timeout: 2))
+        app.buttons["settingsButton"].tap()
+
+        XCTAssertEqual(app.textFields["outputDirectoryPath"].value as? String, "/tmp")
+    }
+
+    func testTaskListShowsNewestFirstAndKeepsOrderAfterSettings() {
+        launchTaskFixture("--ui-test-task-states")
+        assertNewestTaskFixtureOrder()
+
+        app.buttons["settingsButton"].tap()
+        clickLowerSettingsBlankSpace()
+
+        assertNewestTaskFixtureOrder()
+        let screenshot = XCTAttachment(screenshot: app.windows.firstMatch.screenshot())
+        screenshot.name = "PngCut-Newest-First-Tasks"
+        screenshot.lifetime = .keepAlways
+        add(screenshot)
+    }
+
+    func testClearTaskListIsDisabledDuringProcessing() {
+        launchTaskFixture("--ui-test-task-states")
+
+        let clear = app.buttons["clearTasksButton"]
+        XCTAssertTrue(clear.exists)
+        XCTAssertFalse(clear.isEnabled)
+    }
+
+    func testClearingFinishedTaskListReturnsHome() {
+        launchTaskFixture("--ui-test-finished-tasks")
+        let clear = app.buttons["clearTasksButton"]
+        XCTAssertTrue(clear.waitForExistence(timeout: 2))
+        XCTAssertTrue(clear.isEnabled)
+
+        clear.tap()
+
+        XCTAssertTrue(app.buttons["chooseFilesButton"].waitForExistence(timeout: 2))
+        XCTAssertFalse(app.staticTexts["任务列表"].exists)
+        XCTAssertFalse(app.buttons["revealOutputButton"].isEnabled)
+        XCTAssertEqual(app.dialogs.count, 0)
+    }
+
+    private func clickLowerSettingsBlankSpace() {
+        let window = app.windows.firstMatch
+        let footerTop = app.buttons["settingsButton"].frame.minY
+        window.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0))
+            .withOffset(CGVector(
+                dx: window.frame.width / 2,
+                dy: footerTop - window.frame.minY - 20
+            )).tap()
+    }
+
+    private func launchTaskFixture(_ argument: String) {
+        app.terminate()
+        app.launchArguments = [Self.isolatedPreferencesArgument, argument]
+        app.launch()
+        XCTAssertTrue(app.staticTexts["任务列表"].waitForExistence(timeout: 2))
+    }
+
+    private func assertNewestTaskFixtureOrder() {
+        XCTAssertLessThan(app.staticTexts["failed.gif"].frame.minY, app.staticTexts["complete.jpg"].frame.minY)
+        XCTAssertLessThan(app.staticTexts["complete.jpg"].frame.minY, app.staticTexts["processing.png"].frame.minY)
+    }
+
     func testBottomBarOffersEnabledBalancedShortcut() {
         XCTAssertTrue(app.buttons["modeShortcutLossless"].waitForExistence(timeout: 2))
         let balanced = app.buttons["modeShortcutBalanced"]

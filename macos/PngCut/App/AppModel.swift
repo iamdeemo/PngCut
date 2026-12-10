@@ -128,7 +128,10 @@ final class AppModel: ObservableObject {
     private var enqueueTail: Task<Void, Never>?
     private var importDiscoveryTail: Task<Void, Never>?
     private var pendingImportResolutions: [ImportResolution] = []
-    private var isPreparingSequenceImport = false
+    @Published private var isPreparingSequenceImport = false
+    @Published private var pendingDiscoveryCount = 0
+    @Published private var pendingQueueMutationCount = 0
+    private var queueGeneration = UUID()
     private var reservedOutputURLs: Set<URL>
 
     init(
@@ -181,7 +184,7 @@ final class AppModel: ObservableObject {
 
     #if DEBUG
     static func uiTestModel(arguments: [String], preferences: UserDefaults = .standard) -> AppModel? {
-        if arguments.contains("--ui-test-task-states") {
+        if arguments.contains("--ui-test-task-states") || arguments.contains("--ui-test-finished-tasks") {
             let root = URL(fileURLWithPath: "/tmp/pngcut-ui-test", isDirectory: true)
             let processing = CompressionTask(
                 sourceURL: root.appendingPathComponent("processing.png"),
@@ -219,7 +222,9 @@ final class AppModel: ObservableObject {
                 displayMode: .lossless
             )
             return AppModel(
-                tasks: [processing, completed, failed],
+                tasks: arguments.contains("--ui-test-finished-tasks")
+                    ? [completed, failed]
+                    : [processing, completed, failed],
                 preferences: preferences,
                 loadPersistedSettings: false
             )
@@ -267,7 +272,33 @@ final class AppModel: ObservableObject {
         activeImportDecision != nil
     }
 
+    var canClearTasks: Bool {
+        !tasks.isEmpty
+            && pendingDiscoveryCount == 0
+            && pendingQueueMutationCount == 0
+            && !isPreparingSequenceImport
+            && pendingImportResolutions.isEmpty
+            && !isImportDecisionPresented
+            && !tasks.contains { $0.state == .queued || $0.state == .processing }
+    }
+
+    @discardableResult
+    func clearTasks() -> Bool {
+        guard canClearTasks else { return false }
+
+        // An idle queue can still have progress callbacks waiting on the main actor.
+        queueGeneration = UUID()
+        queue = nil
+        enqueueTail = nil
+        importDiscoveryTail = nil
+        reservedOutputURLs.removeAll()
+        skippedNonPNGCount = 0
+        tasks = []
+        return true
+    }
+
     func add(urls: [URL]) {
+        pendingDiscoveryCount += 1
         importLogger.notice("Import accepted: inputCount=\(urls.count, privacy: .public)")
         let previousDiscovery = importDiscoveryTail
         let fileDiscovery = fileDiscovery
@@ -291,6 +322,7 @@ final class AppModel: ObservableObject {
                 "Import discovery completed: images=\(result.resolution.regularImages.count, privacy: .public), sequences=\(result.resolution.sequences.count, privacy: .public), skipped=\(result.skippedNonImageCount, privacy: .public)"
             )
             self?.receiveImportDiscovery(result)
+            self?.pendingDiscoveryCount -= 1
         }
         importDiscoveryTail = importTask
     }
@@ -335,9 +367,12 @@ final class AppModel: ObservableObject {
     }
 
     func retryFailed() {
+        guard let queue,
+              tasks.contains(where: { $0.state.isFailed && $0.isRetryable }) else { return }
+        pendingQueueMutationCount += 1
         Task { [weak self] in
-            guard let self, let queue else { return }
             await queue.retryFailed()
+            self?.pendingQueueMutationCount -= 1
         }
     }
 
@@ -665,10 +700,12 @@ final class AppModel: ObservableObject {
         let queue = existingOrNewQueue(defaultCompressor: UnconfiguredCompressor(engine: .oxipng))
 
         let previousEnqueue = enqueueTail
-        let enqueue = Task {
+        pendingQueueMutationCount += 1
+        let enqueue = Task { [weak self] in
             await previousEnqueue?.value
             await queue.recordFailed(failedTasks)
             await queue.enqueue(preparedTasks)
+            self?.pendingQueueMutationCount -= 1
         }
         enqueueTail = enqueue
     }
@@ -677,8 +714,10 @@ final class AppModel: ObservableObject {
         if let queue {
             return queue
         }
+        let generation = queueGeneration
         let queue = CompressionQueue(compressor: defaultCompressor) { [weak self] tasks in
-            self?.tasks = tasks
+            guard let self, self.queueGeneration == generation else { return }
+            self.tasks = tasks
         }
         self.queue = queue
         return queue
